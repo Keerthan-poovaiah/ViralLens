@@ -1,7 +1,7 @@
 
 import { Request, Response } from "express";
-import { unlink } from "fs/promises";
 import { pool } from "../config/database.js";
+import { extractPdfText } from "../services/pdf.service.js";
 
 export const uploadDocument = async (
   req: Request,
@@ -17,11 +17,13 @@ export const uploadDocument = async (
     return;
   }
 
+  let documentId: string | undefined;
+
   try {
     const result = await pool.query(
       `INSERT INTO documents
         (user_id, filename, storage_path, mime_type, size_bytes, status)
-       VALUES ($1, $2, $3, $4, $5, 'pending')
+       VALUES ($1, $2, $3, $4, $5, 'processing')
        RETURNING id, filename, mime_type, size_bytes, status, created_at`,
       [
         user.id,
@@ -32,18 +34,41 @@ export const uploadDocument = async (
       ]
     );
 
+    const document = result.rows[0];
+    documentId = document.id;
+
+    const extractedText = await extractPdfText(file.path);
+
+    await pool.query(
+      `UPDATE documents
+       SET extracted_text = $1,
+           status = 'completed',
+           updated_at = NOW()
+       WHERE id = $2 AND user_id = $3`,
+      [extractedText, documentId, user.id]
+    );
+
     res.status(201).json({
-      message: "Document uploaded successfully",
-      document: result.rows[0],
+      message: "Document uploaded and processed successfully",
+      document: {
+        ...document,
+        status: "completed",
+      },
     });
   } catch (error) {
-    // If the database insert fails, don't leave an orphaned file.
-    await unlink(file.path).catch(() => undefined);
+    console.error("Document processing error:", error);
 
-    console.error("Document upload error:", error);
+    if (documentId) {
+      await pool.query(
+        `UPDATE documents
+         SET status = 'failed', updated_at = NOW()
+         WHERE id = $1 AND user_id = $2`,
+        [documentId, user.id]
+      ).catch(console.error);
+    }
 
     res.status(500).json({
-      message: "Failed to save document information",
+      message: "Document uploaded, but processing failed",
     });
   }
 };
