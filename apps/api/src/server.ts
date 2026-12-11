@@ -7,6 +7,9 @@ import dotenv from "dotenv";
 
 import { connectDatabase } from "./config/database.js";
 
+import cookieParser from "cookie-parser";
+import authRoutes from "./routes/auth.routes.js";
+
 dotenv.config();
 
 const app = express();
@@ -23,7 +26,10 @@ app.use(
 );
 
 app.use(express.json({ limit: "1mb" }));
+app.use(cookieParser());
 app.use(morgan("dev"));
+
+app.use("/api/auth", authRoutes);
 
 app.get("/api/health", (_req, res) => {
   res.status(200).json({
