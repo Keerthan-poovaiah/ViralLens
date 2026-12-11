@@ -1,0 +1,12 @@
+{
+  "name": "virallens",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -k -n WEB,API -c cyan,magenta \"npm --prefix apps/web run dev\" \"npm --prefix apps/api run dev\"",
+    "build": "npm --prefix apps/web run build && npm --prefix apps/api run build"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}
