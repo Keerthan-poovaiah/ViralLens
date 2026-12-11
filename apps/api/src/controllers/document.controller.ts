@@ -2,10 +2,22 @@
 import { Request, Response } from "express";
 import { pool } from "../config/database.js";
 import { extractPdfText } from "../services/pdf.service.js";
+import { processDocumentText } from "../services/document-processing.service.js";
 
 import { unlink } from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
+
+// Storage directory
+const currentFile = fileURLToPath(import.meta.url);
+const currentDirectory = path.dirname(currentFile);
+
+const uploadDirectory = path.resolve(
+  currentDirectory,
+  "../../storage/uploads"
+);
+
+// UPLOAD DOCUMENT
 
 export const uploadDocument = async (
   req: Request,
@@ -24,6 +36,7 @@ export const uploadDocument = async (
   let documentId: string | undefined;
 
   try {
+    // 1. Create document record
     const result = await pool.query(
       `INSERT INTO documents
         (user_id, filename, storage_path, mime_type, size_bytes, status)
@@ -41,22 +54,32 @@ export const uploadDocument = async (
     const document = result.rows[0];
     documentId = document.id;
 
+    // 2. Extract PDF text
     const extractedText = await extractPdfText(file.path);
 
+    // 3. Save extracted text
     await pool.query(
       `UPDATE documents
        SET extracted_text = $1,
-           status = 'completed',
            updated_at = NOW()
        WHERE id = $2 AND user_id = $3`,
-      [extractedText, documentId, user.id]
+      [extractedText, document.id, user.id]
     );
 
+    // 4. Generate chunks and Gemini embeddings
+    const chunkCount = await processDocumentText(
+      document.id,
+      user.id,
+      extractedText
+    );
+
+    // 5. Return success
     res.status(201).json({
-      message: "Document uploaded and processed successfully",
+      message: "Document uploaded and indexed successfully",
       document: {
         ...document,
         status: "completed",
+        chunkCount,
       },
     });
   } catch (error) {
@@ -65,7 +88,8 @@ export const uploadDocument = async (
     if (documentId) {
       await pool.query(
         `UPDATE documents
-         SET status = 'failed', updated_at = NOW()
+         SET status = 'failed',
+             updated_at = NOW()
          WHERE id = $1 AND user_id = $2`,
         [documentId, user.id]
       ).catch(console.error);
@@ -77,6 +101,7 @@ export const uploadDocument = async (
   }
 };
 
+// GET USER DOCUMENTS
 
 export const getDocuments = async (
   req: Request,
@@ -85,7 +110,9 @@ export const getDocuments = async (
   const user = req.user;
 
   if (!user) {
-    res.status(401).json({ message: "Authentication required" });
+    res.status(401).json({
+      message: "Authentication required",
+    });
     return;
   }
 
@@ -111,20 +138,14 @@ export const getDocuments = async (
     });
   } catch (error) {
     console.error("Get documents error:", error);
+
     res.status(500).json({
       message: "Failed to retrieve documents",
     });
   }
 };
 
-
-const currentFile = fileURLToPath(import.meta.url);
-const currentDirectory = path.dirname(currentFile);
-
-const uploadDirectory = path.resolve(
-  currentDirectory,
-  "../../storage/uploads"
-);
+// DELETE DOCUMENT
 
 export const deleteDocument = async (
   req: Request,
@@ -134,15 +155,18 @@ export const deleteDocument = async (
   const { id } = req.params;
 
   if (!user) {
-    res.status(401).json({ message: "Authentication required" });
+    res.status(401).json({
+      message: "Authentication required",
+    });
     return;
   }
 
   try {
+    // Find the user's document first
     const result = await pool.query(
-      `DELETE FROM documents
-       WHERE id = $1 AND user_id = $2
-       RETURNING id, storage_path`,
+      `SELECT id, storage_path
+       FROM documents
+       WHERE id = $1 AND user_id = $2`,
       [id, user.id]
     );
 
@@ -155,6 +179,7 @@ export const deleteDocument = async (
 
     const document = result.rows[0];
 
+    // Remove physical file
     const filePath = path.join(
       uploadDirectory,
       path.basename(document.storage_path)
@@ -164,23 +189,34 @@ export const deleteDocument = async (
       await unlink(filePath);
     } catch (error) {
       console.error("Failed to remove document file:", error);
+
       res.status(500).json({
-        message: "Document record deleted, but file cleanup failed",
+        message: "Failed to delete document file",
       });
       return;
     }
+
+    // Delete database record.
+    // Associated chunks are deleted through ON DELETE CASCADE.
+    await pool.query(
+      `DELETE FROM documents
+       WHERE id = $1 AND user_id = $2`,
+      [id, user.id]
+    );
 
     res.status(200).json({
       message: "Document permanently deleted",
     });
   } catch (error) {
     console.error("Delete document error:", error);
+
     res.status(500).json({
       message: "Failed to delete document",
     });
   }
 };
 
+// REPLACE DOCUMENT
 
 export const replaceDocument = async (
   req: Request,
@@ -200,23 +236,26 @@ export const replaceDocument = async (
   let newDocumentId: string | undefined;
 
   try {
-    // Confirm that the old document belongs to this user and is active.
+    // 1. Verify ownership and active status of old document
     const oldResult = await pool.query(
       `SELECT id
        FROM documents
-       WHERE id = $1 AND user_id = $2 AND is_active = TRUE`,
+       WHERE id = $1
+         AND user_id = $2
+         AND is_active = TRUE`,
       [oldDocumentId, user.id]
     );
 
     if (oldResult.rows.length === 0) {
       await unlink(file.path).catch(() => {});
+
       res.status(404).json({
         message: "Active document not found",
       });
       return;
     }
 
-    // Create the replacement as inactive until processing succeeds.
+    // 2. Create replacement as inactive
     const insertResult = await pool.query(
       `INSERT INTO documents
         (user_id, filename, storage_path, mime_type, size_bytes,
@@ -236,42 +275,64 @@ export const replaceDocument = async (
     const newDocument = insertResult.rows[0];
     newDocumentId = newDocument.id;
 
-    // Extract the new PDF before deactivating the old document.
+    // 3. Extract replacement PDF text
     const extractedText = await extractPdfText(file.path);
 
-    // Activate the new version and deactivate the old version together.
+    // 4. Save extracted text
+    await pool.query(
+      `UPDATE documents
+       SET extracted_text = $1,
+           updated_at = NOW()
+       WHERE id = $2 AND user_id = $3`,
+      [extractedText, newDocument.id, user.id]
+    );
+
+    // 5. Generate chunks and embeddings
+    const chunkCount = await processDocumentText(
+      newDocument.id,
+      user.id,
+      extractedText
+    );
+
+    // 6. Activate new version and deactivate old version
     const client = await pool.connect();
 
     try {
       await client.query("BEGIN");
 
+      // Lock old document to avoid concurrent replacements
       const lockedOldDocument = await client.query(
         `SELECT id
          FROM documents
-         WHERE id = $1 AND user_id = $2 AND is_active = TRUE
+         WHERE id = $1
+           AND user_id = $2
+           AND is_active = TRUE
          FOR UPDATE`,
         [oldDocumentId, user.id]
       );
 
       if (lockedOldDocument.rows.length === 0) {
-        throw new Error("The original document is no longer active");
+        throw new Error(
+          "The original document is no longer active"
+        );
       }
 
+      // Deactivate previous version
       await client.query(
         `UPDATE documents
-         SET is_active = FALSE, updated_at = NOW()
+         SET is_active = FALSE,
+             updated_at = NOW()
          WHERE id = $1 AND user_id = $2`,
         [oldDocumentId, user.id]
       );
 
+      // Activate replacement
       await client.query(
         `UPDATE documents
-         SET extracted_text = $1,
-             status = 'completed',
-             is_active = TRUE,
+         SET is_active = TRUE,
              updated_at = NOW()
-         WHERE id = $2 AND user_id = $3`,
-        [extractedText, newDocumentId, user.id]
+         WHERE id = $1 AND user_id = $2`,
+        [newDocument.id, user.id]
       );
 
       await client.query("COMMIT");
@@ -282,13 +343,15 @@ export const replaceDocument = async (
       client.release();
     }
 
+    // 7. Return success
     res.status(200).json({
-      message: "Document replaced successfully",
+      message: "Document replaced and indexed successfully",
       document: {
         ...newDocument,
         status: "completed",
         is_active: true,
         replaced_document_id: oldDocumentId,
+        chunkCount,
       },
     });
   } catch (error) {
@@ -297,7 +360,9 @@ export const replaceDocument = async (
     if (newDocumentId) {
       await pool.query(
         `UPDATE documents
-         SET status = 'failed', is_active = FALSE, updated_at = NOW()
+         SET status = 'failed',
+             is_active = FALSE,
+             updated_at = NOW()
          WHERE id = $1 AND user_id = $2`,
         [newDocumentId, user.id]
       ).catch(console.error);
@@ -306,7 +371,8 @@ export const replaceDocument = async (
     await unlink(file.path).catch(() => {});
 
     res.status(500).json({
-      message: "Document replacement failed. The original document remains active.",
+      message:
+        "Document replacement failed. The original document remains active.",
     });
   }
 };
