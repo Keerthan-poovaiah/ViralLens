@@ -37,3 +37,4 @@ coverage/
 
 # Local generated files
 uploads/
+apps/api/storage/
