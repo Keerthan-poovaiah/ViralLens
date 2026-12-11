@@ -3,6 +3,10 @@ import { Request, Response } from "express";
 import { pool } from "../config/database.js";
 import { extractPdfText } from "../services/pdf.service.js";
 
+import { unlink } from "fs/promises";
+import path from "path";
+import { fileURLToPath } from "url";
+
 export const uploadDocument = async (
   req: Request,
   res: Response
@@ -69,6 +73,110 @@ export const uploadDocument = async (
 
     res.status(500).json({
       message: "Document uploaded, but processing failed",
+    });
+  }
+};
+
+
+export const getDocuments = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const user = req.user;
+
+  if (!user) {
+    res.status(401).json({ message: "Authentication required" });
+    return;
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT
+         id,
+         filename,
+         mime_type,
+         size_bytes,
+         status,
+         created_at,
+         updated_at
+       FROM documents
+       WHERE user_id = $1
+         AND is_active = TRUE
+       ORDER BY created_at DESC`,
+      [user.id]
+    );
+
+    res.status(200).json({
+      documents: result.rows,
+    });
+  } catch (error) {
+    console.error("Get documents error:", error);
+    res.status(500).json({
+      message: "Failed to retrieve documents",
+    });
+  }
+};
+
+
+const currentFile = fileURLToPath(import.meta.url);
+const currentDirectory = path.dirname(currentFile);
+
+const uploadDirectory = path.resolve(
+  currentDirectory,
+  "../../storage/uploads"
+);
+
+export const deleteDocument = async (
+  req: Request,
+  res: Response
+): Promise<void> => {
+  const user = req.user;
+  const { id } = req.params;
+
+  if (!user) {
+    res.status(401).json({ message: "Authentication required" });
+    return;
+  }
+
+  try {
+    const result = await pool.query(
+      `DELETE FROM documents
+       WHERE id = $1 AND user_id = $2
+       RETURNING id, storage_path`,
+      [id, user.id]
+    );
+
+    if (result.rows.length === 0) {
+      res.status(404).json({
+        message: "Document not found",
+      });
+      return;
+    }
+
+    const document = result.rows[0];
+
+    const filePath = path.join(
+      uploadDirectory,
+      path.basename(document.storage_path)
+    );
+
+    try {
+      await unlink(filePath);
+    } catch (error) {
+      console.error("Failed to remove document file:", error);
+      res.status(500).json({
+        message: "Document record deleted, but file cleanup failed",
+      });
+      return;
+    }
+
+    res.status(200).json({
+      message: "Document permanently deleted",
+    });
+  } catch (error) {
+    console.error("Delete document error:", error);
+    res.status(500).json({
+      message: "Failed to delete document",
     });
   }
 };
