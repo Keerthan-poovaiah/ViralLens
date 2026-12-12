@@ -1,3 +1,6 @@
+import ProtectedRoute from "@/components/ProtectedRoute";
+import DashboardAccount from "@/components/DashboardAccount";
+import DocumentsPanel from "@/components/DocumentsPanel";
 
 const navigation = [
   { label: "Dashboard", icon: "⌂", href: "#dashboard", active: true },
@@ -59,26 +62,10 @@ export default function Home() {
       </aside>
 
       {/* Main workspace */}
+      <ProtectedRoute>
       <main id="dashboard" className="min-w-0 flex-1">
         {/* Header */}
-        <header className="flex h-20 items-center justify-between border-b border-slate-200 bg-white px-5 sm:px-8">
-          <div>
-            <h1 className="text-lg font-semibold">Dashboard</h1>
-            <p className="hidden text-xs text-slate-500 sm:block">
-              Your personal document workspace
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="hidden text-right sm:block">
-              <p className="text-sm font-medium">My Workspace</p>
-              <p className="text-xs text-slate-500">Personal account</p>
-            </div>
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-100 font-semibold text-violet-700">
-              U
-            </div>
-          </div>
-        </header>
+        <DashboardAccount />
 
         <div className="mx-auto max-w-7xl space-y-8 p-5 sm:p-8">
           {/* Welcome */}
@@ -125,36 +112,7 @@ export default function Home() {
           </section>
 
           {/* Documents */}
-          <section
-            id="documents"
-            className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5 sm:p-6">
-              <div>
-                <h3 className="font-semibold">Your documents</h3>
-                <p className="mt-1 text-sm text-slate-500">
-                  Manage and explore your uploaded files.
-                </p>
-              </div>
-              <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
-                PDF documents
-              </span>
-            </div>
-
-            <div className="flex flex-col items-center justify-center px-5 py-14 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-50 text-3xl text-violet-600">
-                ▤
-              </div>
-              <h4 className="mt-5 font-semibold">Your documents will appear here</h4>
-              <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
-                Upload a PDF to get started. Once processed, you can ask
-                questions and receive answers from its contents.
-              </p>
-              <p className="mt-4 text-xs text-slate-400">
-                PDF format · Maximum file size 10 MB
-              </p>
-            </div>
-          </section>
+          <DocumentsPanel />
 
           {/* Chat */}
           <section
@@ -185,6 +143,7 @@ export default function Home() {
           </footer>
         </div>
       </main>
+      </ProtectedRoute>
     </div>
   );
 }
