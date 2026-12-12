@@ -77,7 +77,7 @@ export default function ChatPanel() {
   }
 
   return (
-    <section className="flex min-h-[500px] flex-col rounded-2xl border border-gray-200 bg-white shadow-sm">
+    <section id="chat" className="flex min-h-[500px] flex-col rounded-2xl border border-gray-200 bg-white shadow-sm">
       <div className="border-b border-gray-100 p-6">
         <h2 className="text-lg font-semibold text-gray-900">
           Chat with your documents

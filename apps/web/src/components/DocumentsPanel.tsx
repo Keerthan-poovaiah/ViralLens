@@ -196,7 +196,7 @@ async function handleDelete(id: string, filename: string) {
 }
 
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+    <section id="documents" className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
       <div className="mb-5">
         <h2 className="text-lg font-semibold text-gray-900">
           My Documents
