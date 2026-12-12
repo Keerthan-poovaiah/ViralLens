@@ -1,6 +1,7 @@
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardAccount from "@/components/DashboardAccount";
 import DocumentsPanel from "@/components/DocumentsPanel";
+import ChatPanel from "@/components/ChatPanel";
 
 const navigation = [
   { label: "Dashboard", icon: "⌂", href: "#dashboard", active: true },
@@ -115,28 +116,7 @@ export default function Home() {
           <DocumentsPanel />
 
           {/* Chat */}
-          <section
-            id="chat"
-            className="overflow-hidden rounded-2xl border border-slate-200 bg-white"
-          >
-            <div className="border-b border-slate-100 p-5 sm:p-6">
-              <h3 className="font-semibold">Chat with your documents</h3>
-              <p className="mt-1 text-sm text-slate-500">
-                Ask questions and get answers grounded in your files.
-              </p>
-            </div>
-
-            <div className="flex min-h-64 flex-col items-center justify-center px-5 py-12 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-violet-50 text-2xl text-violet-600">
-                ✦
-              </div>
-              <h4 className="mt-4 font-semibold">Your next answer is waiting</h4>
-              <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
-                Upload and process a document first. Then start a conversation
-                and explore your information with AI.
-              </p>
-            </div>
-          </section>
+          <ChatPanel />
 
           <footer className="pb-4 text-center text-xs text-slate-400">
             ViralLens · Your documents, understood.
